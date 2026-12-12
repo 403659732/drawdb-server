@@ -18,7 +18,7 @@ export interface IStorageGist {
 
 export interface IStorageCommit {
   version: string;
-  committed_at: string;
+  commited_at: string;
   change_status: {
     total: number;
     additions: number;
