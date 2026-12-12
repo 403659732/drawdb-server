@@ -1,6 +1,6 @@
 services:
   drawdb-server:
-    image: node:20-alpine
+    image: node:24-alpine
     container_name: drawdb-server
     ports:
       - ${PORT:-5000}:${PORT:-5000}

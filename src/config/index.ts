@@ -16,4 +16,10 @@ export const config = {
     username: process.env.MAIL_USERNAME || '',
     password: process.env.MAIL_PASSWORD || '',
   },
+  storage: {
+    driver: (process.env.STORAGE_DRIVER || 'sqlite') as 'sqlite' | 'github',
+    sqlite: {
+      file: process.env.SQLITE_FILE || 'data/drawdb.sqlite',
+    },
+  },
 };

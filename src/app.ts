@@ -2,11 +2,12 @@ import express from 'express';
 import cors from 'cors';
 import { emailRouter } from './routes/email-route';
 import { gistRouter } from './routes/gist-route';
+import { diagramRouter } from './routes/diagram-route';
 import { config } from './config';
 
 const app = express();
 
-app.use(express.json());
+app.use(express.json({ limit: '32mb' }));
 app.use(
   cors({
     origin: config.dev
@@ -27,5 +28,6 @@ app.get('/', (req, res) => {
 
 app.use('/email', emailRouter);
 app.use('/gists', gistRouter);
+app.use('/api/v1/diagrams', diagramRouter);
 
 export default app;

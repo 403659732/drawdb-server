@@ -25,3 +25,6 @@ yarn-error.log*
 
 test.html
 .env
+
+# local storage
+/data

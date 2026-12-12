@@ -1,55 +1,36 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
-import axios, { type AxiosError } from 'axios';
 import { Request, Response } from 'express';
-import { IGistCommitItem } from '../interfaces/gist-commit-item';
-import { IGistFile } from '../interfaces/gist-file';
-import { gistsBaseUrl, headers } from '../constants/gist-constants';
-import { GistService } from '../services/gist-service';
+import { getStorage } from '../storage';
+import { IStorageCommit, isNotFoundError } from '../storage/types';
+
+const storage = getStorage();
+
+function sendError(res: Response, error: unknown, notFoundMessage: string) {
+  if (isNotFoundError(error)) {
+    res.status(404).json({
+      success: false,
+      message: notFoundMessage,
+    });
+    return;
+  }
+
+  console.error(error);
+
+  res.status(500).json({
+    success: false,
+    message: 'Something went wrong',
+  });
+}
 
 async function get(req: Request, res: Response) {
   try {
-    const { data } = await axios.get(`${gistsBaseUrl}/${req.params.id}`, {
-      headers,
-    });
-
-    const {
-      owner,
-      history,
-      forks,
-      user,
-      url,
-      forks_url,
-      commits_url,
-      git_pull_url,
-      git_push_url,
-      html_url,
-      comments_url,
-      ...rest
-    } = data;
-
-    const cleanedFiles = Object.fromEntries(
-      Object.entries(rest.files as Record<string, IGistFile>).map(
-        ([filename, { raw_url, ...fileWithoutRaw }]) => [filename, fileWithoutRaw],
-      ),
-    );
+    const data = await storage.getGist(req.params.id);
 
     res.status(200).json({
       success: true,
-      data: { ...rest, files: cleanedFiles },
+      data,
     });
   } catch (e) {
-    console.error(e);
-    if ((e as AxiosError).status === 404) {
-      res.status(404).json({
-        success: false,
-        message: 'Gist not found',
-      });
-    } else {
-      res.status(500).json({
-        success: false,
-        message: 'Something went wrong',
-      });
-    }
+    sendError(res, e, 'Gist not found');
   }
 }
 
@@ -57,55 +38,28 @@ async function create(req: Request, res: Response) {
   try {
     const { description, filename, content, public: isGistPublic } = req.body;
 
-    const { data } = await axios.post(
-      gistsBaseUrl,
-      {
-        description: description || '',
-        public: isGistPublic || false,
-        files: {
-          [filename]: { content },
-        },
-      },
-      { headers },
-    );
-
-    const returnData = {
-      id: data.id,
-      files: data.files,
-    };
+    const data = await storage.createGist({
+      description,
+      filename,
+      content,
+      public: isGistPublic,
+    });
 
     res.status(200).json({
       success: true,
-      data: returnData,
+      data,
     });
   } catch (e) {
-    console.error(e);
-    res.status(500).json({
-      success: false,
-      message: 'Something went wrong',
-    });
+    sendError(res, e, 'Gist not found');
   }
 }
 
 async function update(req: Request, res: Response) {
   try {
-    const { filename, content } = req.body;
+    const { filename } = req.body;
+    const content = req.body.content ?? null;
 
-    const { data } = await axios.patch(
-      `${gistsBaseUrl}/${req.params.id}`,
-      {
-        files: {
-          [filename]: { content },
-        },
-      },
-      { headers },
-    );
-
-    let deleted = false;
-    if (!Object.entries(data.files).length) {
-      GistService.deleteGist(req.params.id);
-      deleted = true;
-    }
+    const { deleted } = await storage.updateGist(req.params.id, filename, content);
 
     res.status(200).json({
       deleted,
@@ -113,42 +67,20 @@ async function update(req: Request, res: Response) {
       message: 'Gist updated',
     });
   } catch (e) {
-    console.error(e);
-    if ((e as AxiosError).status === 404) {
-      res.status(404).json({
-        success: false,
-        message: 'Gist not found',
-      });
-    } else {
-      res.status(500).json({
-        success: false,
-        message: 'Something went wrong',
-      });
-    }
+    sendError(res, e, 'Gist not found');
   }
 }
 
 async function del(req: Request, res: Response) {
   try {
-    GistService.deleteGist(req.params.id);
+    await storage.deleteGist(req.params.id);
 
     res.status(200).json({
       success: true,
       message: 'Gist deleted',
     });
   } catch (e) {
-    console.error(e);
-    if ((e as AxiosError).status === 404) {
-      res.status(404).json({
-        success: false,
-        message: 'Gist not found',
-      });
-    } else {
-      res.status(500).json({
-        success: false,
-        message: 'Something went wrong',
-      });
-    }
+    sendError(res, e, 'Gist not found');
   }
 }
 
@@ -156,73 +88,28 @@ async function getCommits(req: Request, res: Response) {
   try {
     const page = req.query.page ? parseInt(req.query.page as string) : undefined;
     const perPage = req.query.per_page ? parseInt(req.query.per_page as string) : undefined;
-    const data = await GistService.getCommits(req.params.id, perPage, page);
 
-    const cleanData = data.map((x: IGistCommitItem) => {
-      const { user, url, ...rest } = x;
-      return rest;
-    });
+    const data = await storage.getCommits(req.params.id, perPage, page);
 
     res.status(200).json({
       success: true,
-      data: cleanData,
+      data,
     });
   } catch (e) {
-    if ((e as AxiosError).status === 404) {
-      res.status(404).json({
-        success: false,
-        message: 'Gist not found',
-      });
-    } else {
-      res.status(500).json({
-        success: false,
-        message: 'Something went wrong',
-      });
-    }
+    sendError(res, e, 'Gist not found');
   }
 }
 
 async function getRevision(req: Request, res: Response) {
   try {
-    const data = await GistService.getCommit(req.params.id, req.params.sha);
-
-    const {
-      owner,
-      history,
-      forks,
-      user,
-      url,
-      forks_url,
-      commits_url,
-      git_pull_url,
-      git_push_url,
-      html_url,
-      comments_url,
-      ...rest
-    } = data;
-
-    const cleanedFiles = Object.fromEntries(
-      Object.entries(rest.files as Record<string, IGistFile>).map(
-        ([filename, { raw_url, ...fileWithoutRaw }]) => [filename, fileWithoutRaw],
-      ),
-    );
+    const data = await storage.getRevision(req.params.id, req.params.sha);
 
     res.status(200).json({
       success: true,
-      data: { ...rest, files: cleanedFiles },
+      data,
     });
   } catch (e) {
-    if ((e as AxiosError).status === 404) {
-      res.status(404).json({
-        success: false,
-        message: 'Gist not found',
-      });
-    } else {
-      res.status(500).json({
-        success: false,
-        message: 'Something went wrong',
-      });
-    }
+    sendError(res, e, 'Gist not found');
   }
 }
 
@@ -238,12 +125,12 @@ async function getRevisionsForFile(req: Request, res: Response) {
     let page = 1;
     let startProcessing = !cursor;
 
-    const versionsWithChanges: IGistCommitItem[] = [];
+    const versionsWithChanges: IStorageCommit[] = [];
     let hasMore = true;
     let nextCursor: string | null = null;
 
     while (versionsWithChanges.length < limit && hasMore) {
-      const commitsBatch = await GistService.getCommits(gistId, batchSize, page);
+      const commitsBatch = await storage.getCommits(gistId, batchSize, page);
 
       if (commitsBatch.length === 0) {
         hasMore = false;
@@ -261,7 +148,7 @@ async function getRevisionsForFile(req: Request, res: Response) {
         }
 
         if (versionsWithChanges.length === 0) {
-          const version = await GistService.getCommit(gistId, currentCommit.version);
+          const version = await storage.getRevision(gistId, currentCommit.version);
           if (version.files[file]) {
             versionsWithChanges.push(currentCommit);
           }
@@ -272,8 +159,8 @@ async function getRevisionsForFile(req: Request, res: Response) {
 
         try {
           const [lastVersion, currentVersion] = await Promise.all([
-            GistService.getCommit(gistId, lastAddedCommit.version),
-            GistService.getCommit(gistId, currentCommit.version),
+            storage.getRevision(gistId, lastAddedCommit.version),
+            storage.getRevision(gistId, currentCommit.version),
           ]);
 
           if (!currentVersion.files[file]) {
@@ -308,33 +195,18 @@ async function getRevisionsForFile(req: Request, res: Response) {
       nextCursor = versionsWithChanges[versionsWithChanges.length - 1].version;
     }
 
-    const versions = versionsWithChanges.map((v: IGistCommitItem) => {
-      const { user, url, ...rest } = v;
-      return rest;
-    });
-
     res.status(200).json({
       success: true,
-      data: versions,
+      data: versionsWithChanges,
       pagination: {
         cursor: nextCursor,
         hasMore: nextCursor !== null,
         limit,
-        count: versions.length,
+        count: versionsWithChanges.length,
       },
     });
   } catch (e) {
-    if ((e as AxiosError).status === 404) {
-      res.status(404).json({
-        success: false,
-        message: 'Gist not found',
-      });
-    } else {
-      res.status(500).json({
-        success: false,
-        message: 'Something went wrong',
-      });
-    }
+    sendError(res, e, 'Gist not found');
   }
 }
 
@@ -342,36 +214,23 @@ async function compare(req: Request, res: Response) {
   try {
     const { id, file, versionA, versionB } = req.params;
 
-    const dataA = await GistService.getCommit(id, versionA);
-    let dataB = {
-      files: {
-        [file]: { content: '' },
-      },
-    };
+    const dataA = await storage.getRevision(id, versionA);
 
+    let contentB = '';
     if (versionB !== 'null') {
-      dataB = await GistService.getCommit(id, versionB);
+      const dataB = await storage.getRevision(id, versionB);
+      contentB = dataB.files[file]?.content || '';
     }
 
     res.status(200).json({
       success: true,
       data: {
         contentA: dataA.files[file]?.content || '',
-        contentB: dataB.files[file]?.content || '',
+        contentB,
       },
     });
   } catch (e) {
-    if ((e as AxiosError).status === 404) {
-      res.status(404).json({
-        success: false,
-        message: 'Gist or file not found',
-      });
-    } else {
-      res.status(500).json({
-        success: false,
-        message: 'Something went wrong',
-      });
-    }
+    sendError(res, e, 'Gist or file not found');
   }
 }
 
